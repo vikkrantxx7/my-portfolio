@@ -1,3 +1,7 @@
 {
-  "pages": ["Home", "Architecture", "Frontend", "Content-Pipeline", "Features", "Configuration", "Contributing", "For-Agents"]
+  "pages": [
+    { "title": "Home", "slug": "Home" },
+    { "title": "Architecture", "slug": "Architecture", "sections": ["Project-Structure"] },
+    { "title": "Getting Started", "slug": "Getting-Started" }
+  ]
 }

@@ -1,2 +1,2 @@
-hash:known
-Summary of docs/technical-guide.md: Technical architecture, routes, content model, case studies, MDX, feature invariants, styling, development commands, build and deployment.
+15921
+Architecture (React 19, Nitro); Routing; Content Model; Feature behaviors; Styling; Build/Deploy.

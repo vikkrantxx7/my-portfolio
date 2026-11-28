@@ -1,2 +1,2 @@
-hash:known
-Summary of README.md: Portfolio project overview, commands, technology, content/template usage, contributing.
+5157
+Portfolio site; React 19, TypeScript, TanStack; typed content; server-rendered.
