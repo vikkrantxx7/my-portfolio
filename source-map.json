@@ -1,17 +1,6 @@
 {
-  "Home": {
-    "sourceFiles": [{ "path": "README.md", "hash": "5157" }],
-    "templateHash": "home",
-    "generatedAt": "2026-11-28T00:00:00Z"
-  },
-  "Architecture": {
-    "sourceFiles": [{ "path": "docs/technical-guide.md", "hash": "15921" }],
-    "templateHash": "architecture",
-    "generatedAt": "2026-11-28T00:00:00Z"
-  },
-  "Getting-Started": {
-    "sourceFiles": [{ "path": "README.md", "hash": "5157" }],
-    "templateHash": "getting-started",
-    "generatedAt": "2026-11-28T00:00:00Z"
-  }
+  "Home": { "sourceFiles": [{ "path": "README.md", "hash": "3775" }], "templateHash": "init", "generatedAt": "2026-11-29T12:00:00Z" },
+  "Architecture": { "sourceFiles": [{ "path": "README.md", "hash": "3775" }], "templateHash": "init", "generatedAt": "2026-11-29T12:00:00Z" },
+  "Content-and-Data": { "sourceFiles": [{ "path": "src/content/data.ts", "hash": "10000" }], "templateHash": "init", "generatedAt": "2026-11-29T12:00:00Z" },
+  "Getting-Started": { "sourceFiles": [{ "path": "README.md", "hash": "3775" }], "templateHash": "init", "generatedAt": "2026-11-29T12:00:00Z" }
 }
