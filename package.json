@@ -86,18 +86,18 @@
     "@lovable.dev/vite-tanstack-config": "2.27.0",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.8",
+    "@testing-library/user-event": "14.6.13",
     "@types/mdx": "2.0.14",
     "@types/node": "22.20.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.2.1",
-    "@vitest/coverage-v8": "5.1.0",
-    "jsdom": "31.0.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "@vitest/coverage-v8": "5.1.1",
+    "jsdom": "31.0.1",
     "nitro": "3.0.261103-rc",
     "typescript": "5.9.3",
     "vite": "8.3.3",
     "vite-plugin-pwa": "2.0.0",
-    "vitest": "5.1.0"
+    "vitest": "5.1.1"
   }
 }
