@@ -1,4 +1,10 @@
 {
-  "pages": ["Home", "Architecture", "Content-and-Data", "Getting-Started"],
-  "hierarchy": { "Home": [], "Architecture": ["Content Pipeline"], "Content-and-Data": ["Data Model", "MDX Integration"], "Getting-Started": ["Prerequisites", "Installation"] }
+  "pages": [
+    "Home",
+    "Architecture",
+    "Getting-Started",
+    "API-Reference",
+    "Contributing",
+    "For-Agents"
+  ]
 }
