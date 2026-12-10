@@ -1,10 +1,24 @@
 {
   "pages": [
-    "Home",
-    "Architecture",
-    "Getting-Started",
-    "API-Reference",
-    "Contributing",
-    "For-Agents"
+    { "title": "Home", "slug": "Home" },
+    { "title": "Architecture", "slug": "Architecture", "children": [
+        { "title": "Folder Structure", "slug": "Architecture#Folder-Structure" },
+        { "title": "Data Pipeline", "slug": "Architecture#Data-Pipeline" }
+    ]},
+    { "title": "Getting Started", "slug": "Getting-Started", "children": [
+        { "title": "Development Workflow", "slug": "Getting-Started#Development-Workflow" }
+    ]},
+    { "title": "Features", "slug": "Features", "children": [
+        { "title": "Resume Viewer", "slug": "Features#Resume-Viewer" },
+        { "title": "Theme Switching", "slug": "Features#Theme-Switching" }
+    ]},
+    { "title": "Content", "slug": "Content", "children": [
+        { "title": "Case Studies", "slug": "Content#Case-Studies" },
+        { "title": "Blog", "slug": "Content#Blog" }
+    ]},
+    { "title": "For Agents", "slug": "For-Agents", "children": [
+        { "title": "AGENTS.md", "slug": "For-Agents#AGENTS.md" },
+        { "title": "llms.txt", "slug": "For-Agents#llms.txt" }
+    ]}
   ]
 }

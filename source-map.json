@@ -1,8 +1,8 @@
 {
-  "Home": { "sourceFiles": [], "templateHash": "hash1", "generatedAt": "2026-12-09T12:00:00Z" },
-  "Architecture": { "sourceFiles": [], "templateHash": "hash2", "generatedAt": "2026-12-09T12:00:00Z" },
-  "Getting-Started": { "sourceFiles": [], "templateHash": "hash3", "generatedAt": "2026-12-09T12:00:00Z" },
-  "API-Reference": { "sourceFiles": [], "templateHash": "hash4", "generatedAt": "2026-12-09T12:00:00Z" },
-  "Contributing": { "sourceFiles": [], "templateHash": "hash5", "generatedAt": "2026-12-09T12:00:00Z" },
-  "For-Agents": { "sourceFiles": [], "templateHash": "hash6", "generatedAt": "2026-12-09T12:00:00Z" }
+  "Home": { "sourceFiles": [], "templateHash": "initial", "generatedAt": "2026-12-10T00:00:00Z" },
+  "Architecture": { "sourceFiles": [], "templateHash": "initial", "generatedAt": "2026-12-10T00:00:00Z" },
+  "Getting-Started": { "sourceFiles": [], "templateHash": "initial", "generatedAt": "2026-12-10T00:00:00Z" },
+  "Features": { "sourceFiles": [], "templateHash": "initial", "generatedAt": "2026-12-10T00:00:00Z" },
+  "Content": { "sourceFiles": [], "templateHash": "initial", "generatedAt": "2026-12-10T00:00:00Z" },
+  "For-Agents": { "sourceFiles": [], "templateHash": "initial", "generatedAt": "2026-12-10T00:00:00Z" }
 }
