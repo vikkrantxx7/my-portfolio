@@ -7,6 +7,7 @@ import { Prose } from "@/shared/ui/prose/prose";
 import { Tag } from "@/shared/ui/tag";
 import { BlogArticleDock } from "@/widgets/blog/blog-dock";
 import { BlogHeader } from "@/widgets/blog/blog-header";
+import { BlogPager } from "@/widgets/blog/blog-pager";
 
 export const Route = createFileRoute("/blog/$slug")({
   staticData: { sitemap: true },
@@ -106,6 +107,7 @@ function BlogArticle() {
             </Prose>
           )}
         </article>
+        <BlogPager posts={blogPosts} slug={slug} />
       </main>
       <BlogArticleDock posts={blogPosts} slug={slug} />
     </>
