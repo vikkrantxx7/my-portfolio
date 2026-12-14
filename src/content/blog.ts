@@ -4,6 +4,7 @@ import placeholderOg from "@/assets/og-banner.jpg.asset.json";
 import mswCover from "@/assets/ship-faster-with-msw-cover.webp.asset.json";
 import mswOg from "@/assets/ship-faster-with-msw-og.jpg.asset.json";
 import JotaiBody, { frontmatter as jotaiFrontmatter } from "./blog/jotai-atomic-state.mdx";
+import LazyFormsBody, { frontmatter as lazyFormsFrontmatter } from "./blog/lazy-loading-forms.mdx";
 import MswBody, { frontmatter as mswFrontmatter } from "./blog/ship-faster-with-msw.mdx";
 
 export interface BlogFrontmatter {
@@ -37,6 +38,12 @@ export function validateBlogFrontmatter(fm: BlogFrontmatter): string[] {
 
 /** Register new posts here; the list is sorted newest first. */
 export const blogPosts: BlogPost[] = [
+  {
+    slug: "lazy-loading-forms",
+    frontmatter: lazyFormsFrontmatter as unknown as BlogFrontmatter,
+    Body: LazyFormsBody as ComponentType,
+    cover: { url: placeholderOg.url, ogUrl: placeholderOg.url },
+  },
   {
     slug: "jotai-atomic-state",
     frontmatter: jotaiFrontmatter as unknown as BlogFrontmatter,

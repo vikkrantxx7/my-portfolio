@@ -18,6 +18,18 @@ describe("blog content", () => {
     expect(post?.cover.ogUrl).toMatch(/^\/__l5e\/assets-v1\//);
   });
 
+  it("registers the lazy-loading forms post with valid frontmatter and a cover", () => {
+    const post = findPost("lazy-loading-forms");
+    expect(post?.frontmatter.title).toBe("Lazy-load long forms with Intersection Observer");
+    expect(post?.frontmatter.tags).toEqual([
+      "React",
+      "Performance",
+      "Forms",
+      "Intersection Observer",
+    ]);
+    expect(post?.cover.url).toMatch(/^\/__l5e\/assets-v1\//);
+  });
+
   it("rejects frontmatter missing a title, bad date or no tags", () => {
     const errors = validateBlogFrontmatter({
       title: "",
@@ -43,7 +55,15 @@ describe("blog content", () => {
   });
 
   it("collects unique sorted tags", () => {
-    expect(blogTags(blogPosts)).toEqual(["Jotai", "MSW", "Performance", "React", "Testing"]);
+    expect(blogTags(blogPosts)).toEqual([
+      "Forms",
+      "Intersection Observer",
+      "Jotai",
+      "MSW",
+      "Performance",
+      "React",
+      "Testing",
+    ]);
   });
 
   it("returns undefined for unknown slugs", () => {

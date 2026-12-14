@@ -1,0 +1,316 @@
+---
+title: "Lazy-load long forms with Intersection Observer"
+description: "Mount a 200-field form one section at a time with Intersection Observer, without breaking tab navigation, validation or keyboard access."
+publishedAt: "2026-12-15"
+readingMinutes: 8
+cover: "lazy-loading-forms"
+coverAlt: "A long form where the first section is rendered and the sections below it are still gray placeholders."
+tags:
+  - React
+  - Performance
+  - Forms
+  - Intersection Observer
+---
+
+A product detail form has about 200 fields, split into eight sections. Open it, and the page stays blank for a few seconds while React mounts every field, wires each one into the form library, and builds the DOM for all of it.
+
+The user is looking at the top of the page. They can see perhaps twenty of those fields. The other hundred and eighty are being rendered for nobody.
+
+The fix is to stop treating "the form" as one unit. Render the first section immediately, give the others a cheap placeholder, and mount each real section shortly before it scrolls into view. The browser's [Intersection Observer API](https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API) tells us when that happens.
+
+This article is the second in a series on performance work in a large React interface. The [first part](/blog/jotai-atomic-state) was about fine-grained state. This one is about not rendering what nobody can see yet, and about the parts of lazy loading that are easy to get wrong: tab navigation, validation and keyboard access.
+
+## Where the time goes
+
+A long form is expensive on first render for a boring reason: the cost scales with the number of mounted fields, not with the number the user can see.
+
+Each field typically does several things when it mounts:
+
+- registers itself with the form library;
+- subscribes to form state for its value and errors;
+- reads its initial value from the loaded record;
+- evaluates any conditional-visibility rules; and
+- renders a label, an input, helper text and an error slot.
+
+Multiply that by 200 and the main thread is busy long before the first paint is useful. The original version rendered everything in one go:
+
+```tsx
+function DetailsForm({ product }: { product: Product }) {
+  return (
+    <form>
+      <BasicInfoSection product={product} />
+      <PricingSection product={product} />
+      <DimensionsSection product={product} />
+      <MaterialsSection product={product} />
+      <VariantsSection product={product} />
+      <MarketingSection product={product} />
+      <DistributionSection product={product} />
+      <TechnicalSection product={product} />
+    </form>
+  )
+}
+```
+
+You can confirm the diagnosis before changing anything. Record a load in the browser's Performance panel and look at the scripting time between navigation and first useful paint. If most of it is React rendering and effects for fields below the fold, deferring those fields will help. If it is a slow network request or a huge bundle, it won't.
+
+## How Intersection Observer helps
+
+Intersection Observer reports when an element enters or leaves a viewport, or a margin around it. Unlike a scroll listener, it doesn't run on every scroll event. The browser calls you only when an element crosses a threshold.
+
+```ts
+const observer = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) console.log('visible:', entry.target)
+    }
+  },
+  { rootMargin: '600px 0px' },
+)
+
+observer.observe(document.getElementById('pricing')!)
+```
+
+The `rootMargin` option grows or shrinks the area that counts as "visible". With `'600px 0px'`, an element is reported as intersecting when it is within 600 pixels above or below the viewport. That one option is what lets us load sections before the user reaches them.
+
+In React, the [`react-intersection-observer`](https://github.com/thebuilder/react-intersection-observer) package wraps this in a `useInView` hook that returns a `ref` to attach and an `inView` boolean:
+
+```tsx
+import { useInView } from 'react-intersection-observer'
+
+const { ref, inView } = useInView({ rootMargin: '600px 0px', triggerOnce: true })
+```
+
+`triggerOnce: true` stops observing after the first intersection, so a section stays mounted if the user scrolls away and back. That matters for forms, because unmounting a section with unsaved edits is the opposite of what anyone wants.
+
+## 1. Wrap each section in a lazy container
+
+A lazy section renders a placeholder until it is needed, then swaps in the real content.
+
+```tsx
+import { useInView } from 'react-intersection-observer'
+import { useState, type ReactNode } from 'react'
+
+type LazySectionProps = {
+  id: string
+  title: string
+  estimatedHeight: number
+  forceLoad?: boolean
+  children: ReactNode
+}
+
+function LazySection({
+  id,
+  title,
+  estimatedHeight,
+  forceLoad = false,
+  children,
+}: LazySectionProps) {
+  const { ref, inView } = useInView({
+    rootMargin: '600px 0px',
+    triggerOnce: true,
+  })
+  const [requested, setRequested] = useState(false)
+  const loaded = forceLoad || requested || inView
+
+  return (
+    <section ref={ref} id={id} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{title}</h2>
+      {loaded ? (
+        children
+      ) : (
+        <div style={{ minHeight: estimatedHeight }}>
+          <button type="button" onClick={() => setRequested(true)}>
+            Load {title}
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+```
+
+A few decisions in that component are worth explaining.
+
+**The heading is always rendered.** The section keeps its title whether or not its fields exist, so the page structure, heading navigation and the tab links all stay intact.
+
+**The placeholder reserves space.** `estimatedHeight` stops the page from collapsing to a short column and then jumping as sections load. It doesn't need to be exact. A rough figure from the number of fields times an average row height is enough, and you can store it in the section config.
+
+**The placeholder is a real button.** An element that only loads on scroll can't be reached with the keyboard. Someone tabbing through the page would skip straight over an empty placeholder to the submit button. The button gives them a way to load the section, and it doubles as a fallback when `IntersectionObserver` isn't available.
+
+**The first section isn't observed at all.** The form decides that up front, using `forceLoad`, so content is present on the first render instead of waiting for the observer's first callback:
+
+```tsx
+function DetailsForm({ product, sections }: DetailsFormProps) {
+  return (
+    <form>
+      {sections.map((section, index) => (
+        <LazySection
+          key={section.id}
+          id={section.id}
+          title={section.title}
+          estimatedHeight={section.estimatedHeight}
+          forceLoad={index === 0}
+        >
+          <Section config={section} product={product} />
+        </LazySection>
+      ))}
+    </form>
+  )
+}
+```
+
+The loading sequence becomes: the form mounts with one section, the user can start typing, and the other sections mount as they approach the viewport. The initial render now mounts one section instead of eight, which is where the saving comes from.
+
+## 2. Make tab navigation work
+
+A form this long usually has a tab bar or side menu that jumps to a section. This is where naive lazy loading breaks.
+
+If the user clicks "Materials" and the section isn't loaded, scrolling to it scrolls to an empty placeholder. Worse, if you use smooth scrolling, the browser sweeps past every placeholder on the way down. Each one crosses the observer's margin, so every section in between mounts, which defeats the point of lazy loading.
+
+The fix is to load the target explicitly and jump straight to it:
+
+```tsx
+function DetailsForm({ product, sections }: DetailsFormProps) {
+  const [requested, setRequested] = useState<ReadonlySet<string>>(new Set())
+  const [scrollTarget, setScrollTarget] = useState<string | null>(null)
+
+  const load = (id: string) =>
+    setRequested((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
+
+  const goTo = (id: string) => {
+    load(id)
+    setScrollTarget(id)
+  }
+
+  useEffect(() => {
+    if (!scrollTarget) return
+    document.getElementById(scrollTarget)?.scrollIntoView({ block: 'start' })
+    setScrollTarget(null)
+  }, [scrollTarget])
+
+  return (
+    <>
+      <nav aria-label="Form sections">
+        {sections.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            onClick={() => goTo(section.id)}
+            onPointerEnter={() => load(section.id)}
+            onFocus={() => load(section.id)}
+          >
+            {section.title}
+          </button>
+        ))}
+      </nav>
+
+      <form>
+        {sections.map((section, index) => (
+          <LazySection
+            key={section.id}
+            id={section.id}
+            title={section.title}
+            estimatedHeight={section.estimatedHeight}
+            forceLoad={index === 0 || requested.has(section.id)}
+          >
+            <Section config={section} product={product} />
+          </LazySection>
+        ))}
+      </form>
+    </>
+  )
+}
+```
+
+There are three details here.
+
+**Both state updates happen together.** `goTo` marks the section as requested and sets the scroll target in the same event, so React renders the real section first. The effect then runs after that commit and scrolls to a section that already has its final height.
+
+**The jump is instant.** The default `scrollIntoView` behavior doesn't animate, so the browser lands on the target without crossing the placeholders in between. If you want a smooth animation, respect `prefers-reduced-motion` and accept that some intermediate sections will load.
+
+**Hover and focus preload.** `onPointerEnter` and `onFocus` start loading the section before the click. By the time the user finishes the click, much of the work is done. This is the cheapest form of preloading on intent, and it costs nothing when nobody hovers.
+
+One caveat remains. The placeholders above the target use estimated heights, so when you later scroll up and those sections load, the page can shift. Browsers with scroll anchoring handle most of it. Where they don't, better estimates are the only real mitigation.
+
+## 3. Don't lose fields that haven't mounted
+
+This is the part that can quietly produce bugs. If a section isn't mounted, its fields don't exist as far as some form libraries are concerned.
+
+Depending on the library, that can mean:
+
+- values for unmounted fields are missing from the submitted data;
+- validation rules registered by those fields never run, so the form looks valid; or
+- resetting or re-populating the form skips them.
+
+Plan for it up front:
+
+1. **Keep values in form state, not in the field components.** Initialize the form from the loaded record so every value exists whether or not its field has mounted. A section mounting should display state, not create it.
+2. **Validate against a schema, not against mounted fields.** A schema describes the whole form, so a missing section is still validated.
+3. **Load everything when submit fails.** If validation reports errors in sections the user hasn't seen, mount them all so the errors are visible, then scroll to the first one:
+
+```tsx
+const [loadAll, setLoadAll] = useState(false)
+
+const onInvalid = (errors: FormErrors) => {
+  setLoadAll(true)
+  // after the sections render, focus the first invalid field
+}
+```
+
+Pass `forceLoad={index === 0 || loadAll || requested.has(section.id)}` to the sections. A user who clicks Submit with a problem in section six should see it, not an unexplained disabled button.
+
+Test this specifically. A good regression test fills in the first section, leaves a required field in a deferred section empty, submits, and asserts that the error is shown.
+
+## Accessibility and other side effects
+
+Lazy loading changes behavior beyond performance:
+
+- **Find in page.** The browser's search can't find text in fields that haven't rendered. For a form that is acceptable. For documents, it usually isn't.
+- **Headings and landmarks.** Keeping each section's heading and `aria-labelledby` in the placeholder preserves the outline for screen reader users.
+- **Loading announcements.** Avoid putting `aria-live` on every placeholder. A user scrolling quickly would hear a stream of "loading" messages. The "Load section" button is a clearer, quieter signal.
+- **Focus.** When a user activates the load button, the button disappears. Move focus to the section heading, or to its first field, so keyboard users don't lose their place.
+- **Reduced motion.** Skip smooth scrolling when `prefers-reduced-motion` is set.
+
+## What you get, and what to measure
+
+After the change, the first render mounts one section instead of eight, and most of the form's mounting cost moves to the moments when a section is about to be seen. Total work is roughly the same if the user reads the whole form. What changes is when that work happens, and that it never happens for sections the user doesn't reach.
+
+Measure it on your own form instead of trusting a number from someone else's:
+
+| What to check | How |
+| --- | --- |
+| Time until the form is usable | Performance panel, from navigation to first useful paint |
+| Main-thread work at load | Scripting time before the first interaction is possible |
+| Mounted fields at load | Count form inputs in the DOM right after load |
+| Cost when sections load | Profiler commits while scrolling |
+
+If the mounted-field count drops from about 200 to about 20 and the scripting time follows it, the approach is doing its job. If the time doesn't move, the bottleneck is somewhere else.
+
+## Trade-offs and alternatives
+
+**Memory grows as the user scrolls.** With `triggerOnce`, loaded sections stay mounted. For one form at a time, that is fine. If users open many large forms in one session and memory becomes a problem, unmount the form when they leave it instead of unmounting sections inside it.
+
+**More moving parts.** You now have placeholders, height estimates, a load request path, and a validation story. That is a real cost. If a form has twenty fields, don't do any of this.
+
+Other approaches to the same problem, depending on the shape of your UI:
+
+- **Render only the active tab.** If the form is tabbed and users never see sections side by side, mount just the selected tab. It's simpler than anything above.
+- **`content-visibility: auto`.** This CSS property lets the browser skip layout and paint for off-screen sections. It helps rendering cost but not React's mounting cost, and it combines well with the approach here.
+- **Virtualization.** Libraries such as [`react-window`](https://github.com/bvaughn/react-window) mount only the rows on screen and unmount the rest. They fit long, uniform lists. Forms with variable-height sections, conditional fields and tab links are harder to virtualize.
+- **Code splitting.** `React.lazy` and dynamic `import()` defer loading the JavaScript for a section. This addresses bundle size, not mount cost, and it composes with lazy mounting.
+
+## A short checklist
+
+1. Profile first, and confirm that mounting fields below the fold is the cost.
+2. Wrap sections in a container that renders a heading and a placeholder with reserved height.
+3. Observe with a generous `rootMargin` so sections load before they are visible.
+4. Load the target explicitly on tab clicks and jump without smooth scrolling.
+5. Keep values and validation independent of which fields are mounted.
+6. Give keyboard users a way to load a section, and test the failed-submit path.
+
+## Further reading
+
+- [Intersection Observer API on MDN](https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API)
+- [`react-intersection-observer`](https://github.com/thebuilder/react-intersection-observer)
+- [`content-visibility` on MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/content-visibility)
+- [`react-window`](https://github.com/bvaughn/react-window)
