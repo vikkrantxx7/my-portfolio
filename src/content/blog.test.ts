@@ -30,6 +30,13 @@ describe("blog content", () => {
     expect(post?.cover.url).toMatch(/^\/__l5e\/assets-v1\//);
   });
 
+  it("registers the two-tier caching post with valid frontmatter and a cover", () => {
+    const post = findPost("two-tier-caching");
+    expect(post?.frontmatter.title).toBe("Stop API waterfalls with a two-tier cache");
+    expect(post?.frontmatter.tags).toEqual(["React", "Performance", "React Query", "Caching"]);
+    expect(post?.cover.url).toMatch(/^\/__l5e\/assets-v1\//);
+  });
+
   it("rejects frontmatter missing a title, bad date or no tags", () => {
     const errors = validateBlogFrontmatter({
       title: "",
@@ -56,12 +63,14 @@ describe("blog content", () => {
 
   it("collects unique sorted tags", () => {
     expect(blogTags(blogPosts)).toEqual([
+      "Caching",
       "Forms",
       "Intersection Observer",
       "Jotai",
       "MSW",
       "Performance",
       "React",
+      "React Query",
       "Testing",
     ]);
   });

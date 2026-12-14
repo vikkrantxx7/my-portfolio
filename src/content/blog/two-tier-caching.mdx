@@ -1,0 +1,304 @@
+---
+title: "Stop API waterfalls with a two-tier cache"
+description: "Cache reference data in React Query and a small in-flight promise cache so a 100-row paste validates against a handful of requests, not hundreds."
+publishedAt: "2026-12-15"
+readingMinutes: 9
+cover: "two-tier-caching"
+coverAlt: "Many validation requests funnelling through two stacked cache layers into a single request to the API."
+tags:
+  - React
+  - Performance
+  - React Query
+  - Caching
+---
+
+A user pastes 100 rows into a spreadsheet-style editor. Every pasted cell has to be validated against reference data: the allowed sizes, the allowed colors, the valid category codes. Each validation fetches that list from an API.
+
+Nothing about the individual cell is slow. The problem is that a hundred rows of five columns turns into hundreds of requests for a handful of distinct lists, and the editor waits on them one after another. The paste appears to hang.
+
+The fix is not a faster endpoint. It is making sure the same list is fetched at most once, and ideally before the user pastes anything. This article builds that with two layers of caching, then covers the parts that are easy to get wrong: concurrent requests, staleness, memory, and how to test that it works.
+
+It is the third article in a series on performance in a large React interface. Part 1 was about [fine-grained state with Jotai](/blog/jotai-atomic-state), and Part 2 about [lazy-loading long forms](/blog/lazy-loading-forms).
+
+## The waterfall
+
+The first version of the validation looked like this:
+
+```ts
+async function validatePaste(cells: PastedCell[]) {
+  const errors: CellError[] = []
+
+  for (const cell of cells) {
+    const allowed = await fetchAllowedValues(cell.attributeId)
+    if (!allowed.has(cell.value)) {
+      errors.push({ rowId: cell.rowId, message: 'Not an allowed value' })
+    }
+  }
+
+  return errors
+}
+```
+
+There are two separate problems in it.
+
+**Nothing is shared.** Every cell calls `fetchAllowedValues`, even though a column's allowed values are the same for every row. A hundred cells in the "size" column fetch the size list a hundred times.
+
+**Everything is serial.** The `await` inside the loop means cell two doesn't start until cell one has finished, so the total time is the sum of every round trip.
+
+What we want instead is one request per distinct attribute, started in parallel, and, if possible, already finished when the paste happens.
+
+## Group first, then validate
+
+Before adding any cache, fix the shape of the work. Collect the distinct attributes, load them together, then validate synchronously against the results:
+
+```ts
+async function validatePaste(queryClient: QueryClient, cells: PastedCell[]) {
+  const attributeIds = [...new Set(cells.map((cell) => cell.attributeId))]
+
+  const entries = await Promise.all(
+    attributeIds.map(
+      async (id) => [id, await loadAllowedValues(queryClient, id)] as const,
+    ),
+  )
+  const allowedByAttribute = new Map(entries)
+
+  return cells
+    .filter((cell) => !allowedByAttribute.get(cell.attributeId)?.has(cell.value))
+    .map((cell) => ({ rowId: cell.rowId, message: 'Not an allowed value' }))
+}
+```
+
+This alone cuts a paste from one request per cell to one per column, and the requests run in parallel. The loop that validates cells no longer awaits anything. The caches below make the remaining requests cheaper, and often remove them.
+
+## Tier 1: the React Query cache
+
+[TanStack Query](https://tanstack.com/query) already knows how to cache by key, share a request that is in flight, and expire entries. We can use it outside of components, through the `QueryClient`.
+
+```ts
+// reference-data.ts
+import type { QueryClient } from '@tanstack/react-query'
+
+export const referenceDataKey = (attributeId: string) =>
+  ['reference-data', attributeId] as const
+
+const HOUR = 60 * 60 * 1000
+
+export function loadAllowedValues(queryClient: QueryClient, attributeId: string) {
+  return queryClient.query({
+    queryKey: referenceDataKey(attributeId),
+    queryFn: () => fetchAllowedValuesCached(attributeId),
+    staleTime: 30 * 60 * 1000,
+    gcTime: HOUR,
+  })
+}
+```
+
+`queryClient.query()` returns the cached value if it is fresh, and otherwise fetches it. If a request for the same key is already running, a second call waits for that one instead of starting another. That is what stops a hundred simultaneous callers from becoming a hundred requests. The method is in the current 5.x releases and replaces the older `fetchQuery`, `prefetchQuery` and `ensureQueryData`, which are deprecated.
+
+Two options are worth understanding:
+
+- **`staleTime`** is how long a cached value counts as fresh. Within that window `query()` never refetches. For reference data that changes rarely, minutes to hours is typical. `'static'` means never stale, which I would reserve for data that cannot change during a session.
+- **`gcTime`** (called `cacheTime` before version 5) is how long an unused entry is kept. This one catches people out. Data loaded through `query()` has no component observing it, so it is "unused" immediately and is garbage-collected after the default five minutes. If you want it to survive a long editing session, raise `gcTime` explicitly.
+
+### Prefetch when the list opens
+
+Fetching on demand fixes the waterfall. Prefetching removes the wait entirely. When the list view mounts, warm the cache for every column that validates against reference data:
+
+```ts
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+
+export function usePrefetchReferenceData(columns: Column[]) {
+  const queryClient = useQueryClient()
+
+  useEffect(() => {
+    for (const column of columns) {
+      if (!column.validatesAgainstReferenceData) continue
+      loadAllowedValues(queryClient, column.attributeId).catch(() => {
+        // Prefetch is best-effort. Validation retries on demand.
+      })
+    }
+  }, [columns, queryClient])
+}
+```
+
+A paste that happens after the list has settled finds every list already in the cache, and validation finishes without touching the network.
+
+Only prefetch what you will use. The `validatesAgainstReferenceData` flag matters: read-only and free-text columns don't need anything, and prefetching everything turns a fast list load into twenty requests nobody asked for.
+
+## Tier 2: an in-flight promise cache
+
+The React Query cache lives inside a `QueryClient`. Usually that is created once at the root and lives as long as the page, and for most apps that is all you need.
+
+A second layer earns its place when the `QueryClient` isn't the whole story:
+
+- the validation code runs outside React, for example in a utility, a worker or a shared package;
+- several independently mounted roots each create their own `QueryClient`, as in a micro-frontend setup; or
+- the client is cleared on events such as logout or a route reset, and you don't want a re-fetch of data that hasn't changed.
+
+For those cases, put a small cache in front of the network call itself. The detail that matters is that it stores the promise, not the resolved value:
+
+```ts
+type Entry = { promise: Promise<Set<string>>; storedAt: number }
+
+const TTL = 30 * 60 * 1000
+const MAX_ENTRIES = 50
+const store = new Map<string, Entry>()
+
+async function fetchAllowedValues(attributeId: string): Promise<Set<string>> {
+  const res = await fetch(
+    `/api/reference-data?attribute=${encodeURIComponent(attributeId)}`,
+  )
+  if (!res.ok) throw new Error(`Reference data request failed: ${res.status}`)
+
+  const { values } = (await res.json()) as { values: string[] }
+  return new Set(values)
+}
+
+export function fetchAllowedValuesCached(attributeId: string) {
+  const hit = store.get(attributeId)
+
+  if (hit && Date.now() - hit.storedAt < TTL) {
+    store.delete(attributeId) // re-insert to mark as recently used
+    store.set(attributeId, hit)
+    return hit.promise
+  }
+
+  const promise = fetchAllowedValues(attributeId)
+  store.set(attributeId, { promise, storedAt: Date.now() })
+
+  promise.catch(() => {
+    if (store.get(attributeId)?.promise === promise) store.delete(attributeId)
+  })
+
+  if (store.size > MAX_ENTRIES) {
+    const oldest = store.keys().next().value
+    if (oldest !== undefined) store.delete(oldest)
+  }
+
+  return promise
+}
+```
+
+Several choices in there are deliberate.
+
+**Cache the promise.** If you store the value only after the response arrives, then a hundred calls made during the first request all miss and all start their own fetch. Storing the promise on the first call means every later caller receives the same one. This is the difference between "has a cache" and "doesn't send duplicate requests".
+
+**Never cache a failure.** A rejected promise must be removed, or one network blip poisons the entry for the rest of the session.
+
+**Bound the size.** A `Map` iterates in insertion order, so deleting and re-inserting on a hit keeps the least recently used entry at the front. The first key is the one to evict. That gives a least-recently-used policy without a dependency, and it is enough for a few dozen reference lists.
+
+**Store a `Set`.** The API returns an array, but validation asks "is this value allowed?" for every cell. A `Set` answers in constant time instead of scanning an array each time.
+
+### How the tiers fit together
+
+React Query's `queryFn` calls the promise cache, and the promise cache calls the network:
+
+```text
+validate cell
+     |
+     v
+Tier 1: React Query (fresh?) --hit--> allowed values
+     | miss or stale
+     v
+Tier 2: promise cache (fresh?) --hit--> allowed values
+     | miss
+     v
+network request
+```
+
+The lookup order is the same as the one in the original design. The difference is that both layers now handle concurrent callers correctly, and each has a bounded lifetime.
+
+If none of the three situations above applies to you, skip Tier 2. One cache with correct dedupe and a sensible `staleTime` is simpler than two.
+
+## Staleness and invalidation
+
+Caching trades freshness for speed, so decide what freshness you need.
+
+- **Reference data that changes occasionally.** Use a `staleTime` of minutes to an hour, as above. After that, `query()` refetches on the next call.
+- **Data that must be correct after an admin edit.** Invalidate explicitly when you know it changed.
+- **Data that changes constantly.** Don't cache it this way.
+
+With two caches, invalidation has to clear both, or the second one will serve the old value back to the first:
+
+```ts
+export function invalidateReferenceData(queryClient: QueryClient) {
+  store.clear()
+  return queryClient.invalidateQueries({ queryKey: ['reference-data'] })
+}
+```
+
+That is the real cost of a second layer: every rule about freshness now exists in two places. Keep them in one module so they can't drift.
+
+Revalidation is also available lower down the stack. If the server sends an `ETag` and appropriate `Cache-Control` headers, the browser's HTTP cache does conditional requests for you and the server answers `304 Not Modified` when nothing changed. That is usually better than writing `If-None-Match` handling by hand.
+
+## Test that it actually deduplicates
+
+A cache bug looks like a working feature. Everything validates correctly. It is only slow. Pin the behavior with a test that counts requests. With [Mock Service Worker](/blog/ship-faster-with-msw) it is a few lines:
+
+```ts
+it('requests each attribute once for a large paste', async () => {
+  const requests: string[] = []
+
+  server.use(
+    http.get('/api/reference-data', ({ request }) => {
+      requests.push(new URL(request.url).searchParams.get('attribute')!)
+      return HttpResponse.json({ values: ['S', 'M', 'L'] })
+    }),
+  )
+
+  const queryClient = new QueryClient()
+  const cells = Array.from({ length: 100 }, (_, row) => ({
+    rowId: `row-${row}`,
+    attributeId: row % 2 ? 'size' : 'color',
+    value: 'M',
+  }))
+
+  await validatePaste(queryClient, cells)
+
+  expect(requests.sort()).toEqual(['color', 'size'])
+})
+```
+
+Add a second test that a failed request isn't cached, by returning a `500` once and then a `200`, and a third that calls `invalidateReferenceData` and expects a new request.
+
+## What to measure
+
+| What to check | How |
+| --- | --- |
+| Requests per paste | Network panel while pasting, or a counter like the test above |
+| Time from paste to errors shown | Performance panel, or a timing mark around `validatePaste` |
+| Requests on list load | Network panel, to make sure prefetch isn't too eager |
+| Memory over a long session | Memory panel, to confirm the cache stays bounded |
+
+A good result is one request per distinct attribute on first use, none afterwards, and a list load that isn't noticeably heavier. If the first paste is still slow, the request itself may be the problem, which no client cache can fix.
+
+## Trade-offs
+
+**Prefetch costs something.** Every prefetched list is a request on load and a payload to hold. For a few small lists that's negligible. For columns with thousands of values, prefetch on intent instead, for example when the user focuses a column or hovers its header, and let validation load whatever is still missing.
+
+**Stale data is possible.** Within `staleTime`, a newly added allowed value is rejected by the client even though the server would accept it. That is a real user-visible bug for the minutes it lasts. If it matters, shorten the window, invalidate on known changes, or make the server the final authority and treat client validation as a fast first check.
+
+**Two layers, two sets of rules.** Fewer moving parts are better when they're enough.
+
+## Alternatives
+
+- **Validate on the server.** Send the whole paste to one bulk endpoint and return the errors. This removes the reference-data download entirely and always uses current data. It costs a round trip per paste and needs an API for it.
+- **Batch with DataLoader.** If many different keys are requested at once and your backend has a batch endpoint, [DataLoader](https://github.com/graphql/dataloader) collects calls made in the same tick into one request. It composes with the caches above.
+- **Service Worker or HTTP caching.** Caching at the network layer needs no application code, and it survives reloads. It also hides cache behavior from your app and your tests, which makes debugging harder.
+
+## A short checklist
+
+1. Count the requests a paste makes, before changing anything.
+2. Group by attribute and load in parallel, outside the per-cell loop.
+3. Use `queryClient.query()` with a deliberate `staleTime` and `gcTime`.
+4. Prefetch only the columns that validate against reference data.
+5. Add a promise cache only if the `QueryClient` isn't enough, and never cache a failed request.
+6. Put invalidation for every layer in one place, and test the request count.
+
+## Further reading
+
+- [TanStack Query documentation](https://tanstack.com/query/latest)
+- [`QueryClient` reference](https://tanstack.com/query/latest/docs/reference/QueryClient)
+- [HTTP caching on MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching)
+- [DataLoader](https://github.com/graphql/dataloader)

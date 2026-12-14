@@ -6,6 +6,7 @@ import mswOg from "@/assets/ship-faster-with-msw-og.jpg.asset.json";
 import JotaiBody, { frontmatter as jotaiFrontmatter } from "./blog/jotai-atomic-state.mdx";
 import LazyFormsBody, { frontmatter as lazyFormsFrontmatter } from "./blog/lazy-loading-forms.mdx";
 import MswBody, { frontmatter as mswFrontmatter } from "./blog/ship-faster-with-msw.mdx";
+import TwoTierBody, { frontmatter as twoTierFrontmatter } from "./blog/two-tier-caching.mdx";
 
 export interface BlogFrontmatter {
   title: string;
@@ -38,6 +39,12 @@ export function validateBlogFrontmatter(fm: BlogFrontmatter): string[] {
 
 /** Register new posts here; the list is sorted newest first. */
 export const blogPosts: BlogPost[] = [
+  {
+    slug: "two-tier-caching",
+    frontmatter: twoTierFrontmatter as unknown as BlogFrontmatter,
+    Body: TwoTierBody as ComponentType,
+    cover: { url: placeholderOg.url, ogUrl: placeholderOg.url },
+  },
   {
     slug: "lazy-loading-forms",
     frontmatter: lazyFormsFrontmatter as unknown as BlogFrontmatter,
