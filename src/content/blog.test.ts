@@ -10,6 +10,33 @@ describe("blog content", () => {
     for (const p of blogPosts) expect(validateBlogFrontmatter(p.frontmatter)).toEqual([]);
   });
 
+  it("registers the Jotai post with valid frontmatter and a cover", () => {
+    const post = findPost("jotai-atomic-state");
+    expect(post?.frontmatter.title).toBe("Cut React re-renders with Jotai atoms");
+    expect(post?.frontmatter.tags).toEqual(["React", "Performance", "Jotai"]);
+    expect(post?.cover.url).toMatch(/^\/__l5e\/assets-v1\//);
+    expect(post?.cover.ogUrl).toMatch(/^\/__l5e\/assets-v1\//);
+  });
+
+  it("registers the lazy-loading forms post with valid frontmatter and a cover", () => {
+    const post = findPost("lazy-loading-forms");
+    expect(post?.frontmatter.title).toBe("Lazy-load long forms with Intersection Observer");
+    expect(post?.frontmatter.tags).toEqual([
+      "React",
+      "Performance",
+      "Forms",
+      "Intersection Observer",
+    ]);
+    expect(post?.cover.url).toMatch(/^\/__l5e\/assets-v1\//);
+  });
+
+  it("registers the two-tier caching post with valid frontmatter and a cover", () => {
+    const post = findPost("two-tier-caching");
+    expect(post?.frontmatter.title).toBe("Stop API waterfalls with a two-tier cache");
+    expect(post?.frontmatter.tags).toEqual(["React", "Performance", "React Query", "Caching"]);
+    expect(post?.cover.url).toMatch(/^\/__l5e\/assets-v1\//);
+  });
+
   it("rejects frontmatter missing a title, bad date or no tags", () => {
     const errors = validateBlogFrontmatter({
       title: "",
@@ -35,7 +62,17 @@ describe("blog content", () => {
   });
 
   it("collects unique sorted tags", () => {
-    expect(blogTags(blogPosts)).toEqual(["MSW", "React", "Testing"]);
+    expect(blogTags(blogPosts)).toEqual([
+      "Caching",
+      "Forms",
+      "Intersection Observer",
+      "Jotai",
+      "MSW",
+      "Performance",
+      "React",
+      "React Query",
+      "Testing",
+    ]);
   });
 
   it("returns undefined for unknown slugs", () => {

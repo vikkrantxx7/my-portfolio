@@ -10,7 +10,10 @@ describe("BlogLedger", () => {
     const table = await screen.findByRole("table", { name: /articles/i });
     const link = within(table).getByRole("link", { name: "Ship faster with MSW" });
     expect(link.getAttribute("href")).toBe("/blog/ship-faster-with-msw");
-    expect(within(table).getByText("9 min")).toBeTruthy();
+    const row = link.closest("tr");
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByText("9 min")).toBeTruthy();
+    expect(within(table).getAllByRole("link").length).toBe(blogPosts.length);
   });
 
   it("shows an empty state for a tag with no posts", async () => {
