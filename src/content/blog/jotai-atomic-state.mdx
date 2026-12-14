@@ -1,0 +1,343 @@
+---
+title: "Cut React re-renders with Jotai atoms"
+description: "Replace a Context-driven drag selection with fine-grained Jotai atoms so only the cells on the selection border re-render."
+publishedAt: "2026-12-15"
+readingMinutes: 8
+cover: "jotai-atomic-state"
+coverAlt: "A grid of cells where one Context update lights up every cell, next to a grid where only the cells on the selection border light up."
+tags:
+  - React
+  - Performance
+  - Jotai
+---
+
+A drag-to-select feature feels fine on a ten-row list. Then the list grows to a hundred rows, and every mouse move makes the page stutter.
+
+The layout is not the problem, and the handlers are not doing much work. The problem is that one piece of fast-changing state, the cell under the pointer, is stored in React Context. Every cell reads that context, so every cell renders on every move, even though only the ones on the edge of the selection change.
+
+[Jotai](https://jotai.org/) lets each component subscribe to exactly the state it needs. In the feature described here, moving from Context to atoms took a drag event from rendering the whole grid (500+ cells) to rendering only the cells on the selection border, usually somewhere between a handful and a couple of dozen.
+
+This article walks through that migration: why Context and `React.memo` weren't enough, how the atoms are structured, and the one detail that makes the per-cell subscription actually work.
+
+## The problem with Context for fast-changing state
+
+The feature is a spreadsheet-style "drag to apply": press on a cell, drag across others, and a border follows the selection rectangle. When the user releases, a value is applied to everything inside it.
+
+The first version kept the drag state in a Context provider:
+
+```tsx
+const BorderContext = createContext<BorderState | null>(null)
+
+function BorderProvider({ children }: { children: ReactNode }) {
+  const [origin, setOrigin] = useState<Cell | null>(null)
+  const [destination, setDestination] = useState<Cell | null>(null)
+
+  const value = { origin, destination, setOrigin, setDestination }
+
+  return (
+    <BorderContext.Provider value={value}>{children}</BorderContext.Provider>
+  )
+}
+```
+
+Every cell read it to decide whether to draw a border:
+
+```tsx
+function Cell({ row, col, value }: CellProps) {
+  const { origin, destination } = useBorder()
+  const edges = getCellBorderEdges(origin, destination, row, col)
+
+  return <div className={borderClass(edges)}>{value}</div>
+}
+```
+
+When `destination` changes, the provider's `value` changes, and React re-renders every component that calls `useBorder()`. That was every visible cell. A drag fires many `mouseenter` events, so the cost is multiplied by the speed of the user's hand.
+
+### Why `React.memo` didn't help
+
+The obvious fix is to wrap the cell:
+
+```tsx
+const Cell = memo(function Cell({ row, col, value }: CellProps) {
+  // same body
+})
+```
+
+`memo` skips a render when the props are shallow-equal. But the cell's props never changed. The thing that changed was the context value, and a component that reads a context re-renders when that value changes regardless of `memo`.
+
+Profiling with the React DevTools Profiler confirmed it: a single move rendered every cell in the viewport. The fix had to be on the state side, not the component side.
+
+## How Jotai atoms work
+
+Jotai models state as small independent units called atoms. A component re-renders only when an atom it reads changes. The examples here use the Jotai 3 API, which needs TypeScript 5.5 or newer: core atoms and hooks come from `jotai`, and helpers such as `atomWithReset` and `RESET` come from `jotai/utils`.
+
+A primitive atom holds a value:
+
+```ts
+import { atom } from 'jotai'
+
+const countAtom = atom(0)
+```
+
+A derived atom computes its value from other atoms:
+
+```ts
+const doubleAtom = atom((get) => get(countAtom) * 2)
+```
+
+A write-only atom runs logic and returns nothing. Its read value is `null`:
+
+```ts
+const incrementAtom = atom(null, (get, set) => {
+  set(countAtom, get(countAtom) + 1)
+})
+```
+
+Components choose how they use an atom:
+
+```tsx
+import { useAtomValue, useSetAtom } from 'jotai'
+
+function Counter() {
+  const count = useAtomValue(countAtom) // subscribes
+  const increment = useSetAtom(incrementAtom) // does not subscribe
+
+  return <button onClick={increment}>{count}</button>
+}
+```
+
+`useSetAtom` returns a setter without subscribing to the atom's value. A component that only triggers updates doesn't re-render when the value changes.
+
+There is one more rule that matters for this feature. A derived atom notifies its subscribers only when its result changes, compared with `Object.is`. Hold on to that; it comes back below.
+
+## 1. Model the drag state as atoms
+
+The feature needs the origin cell, the current destination cell, and whether a drag is active.
+
+```ts
+// drag-atoms.ts
+import { atom, useSetAtom } from 'jotai'
+import { atomWithReset, RESET } from 'jotai/utils'
+
+type Cell = { row: number; col: number }
+
+const originAtom = atomWithReset<Cell | null>(null)
+const destinationAtom = atomWithReset<Cell | null>(null)
+```
+
+`atomWithReset` behaves like `atom`, with one addition: `set(anAtom, RESET)` returns it to its initial value. That makes cleanup at the end of a drag a one-liner.
+
+Then add action atoms for the drag lifecycle:
+
+```ts
+export const startDragAtom = atom(null, (_get, set, cell: Cell) => {
+  set(originAtom, cell)
+  set(destinationAtom, cell)
+})
+
+export const moveDragAtom = atom(null, (_get, set, cell: Cell) => {
+  set(destinationAtom, cell)
+})
+
+export const endDragAtom = atom(null, (_get, set) => {
+  set(originAtom, RESET)
+  set(destinationAtom, RESET)
+})
+```
+
+The wiring is a small hook:
+
+```ts
+export function useDragActions() {
+  return {
+    startDrag: useSetAtom(startDragAtom),
+    moveDrag: useSetAtom(moveDragAtom),
+    endDrag: useSetAtom(endDragAtom),
+  }
+}
+```
+
+The drag handle calls `startDrag` on `mousedown`, cells call `moveDrag` on `mouseenter`, and a document-level listener calls `endDrag` on `mouseup`. None of these components subscribe to the drag state, so none of them re-render while it changes.
+
+A derived atom can then describe the selection rectangle:
+
+```ts
+export const selectionAtom = atom((get) => {
+  const origin = get(originAtom)
+  const destination = get(destinationAtom)
+  if (!origin || !destination) return null
+
+  return {
+    top: Math.min(origin.row, destination.row),
+    bottom: Math.max(origin.row, destination.row),
+    left: Math.min(origin.col, destination.col),
+    right: Math.max(origin.col, destination.col),
+  }
+})
+```
+
+## 2. Give each cell its own derived atom
+
+If every cell simply reads `selectionAtom`, we are back where we started. The rectangle is a new object on every move, so every subscriber is notified, and every cell re-renders.
+
+The fix is to derive a value per cell, and make that value small and stable. A cell only cares about which of its own edges, if any, are on the selection border:
+
+```ts
+type Edges = string | null // e.g. "top left", or null
+
+function getCellEdges(
+  selection: Selection | null,
+  row: number,
+  col: number,
+): Edges {
+  if (!selection) return null
+
+  const inside =
+    row >= selection.top &&
+    row <= selection.bottom &&
+    col >= selection.left &&
+    col <= selection.right
+  if (!inside) return null
+
+  const edges = [
+    row === selection.top && 'top',
+    row === selection.bottom && 'bottom',
+    col === selection.left && 'left',
+    col === selection.right && 'right',
+  ].filter(Boolean)
+
+  return edges.length ? edges.join(' ') : null
+}
+```
+
+Each cell builds an atom for its own position and subscribes to that:
+
+```tsx
+import { atom, useAtomValue } from 'jotai'
+import { useMemo } from 'react'
+
+function Cell({ row, col, value }: CellProps) {
+  const edgesAtom = useMemo(
+    () => atom((get) => getCellEdges(get(selectionAtom), row, col)),
+    [row, col],
+  )
+  const edges = useAtomValue(edgesAtom)
+
+  return <div className={borderClass(edges)}>{value}</div>
+}
+```
+
+Now trace a drag. On every move, `selectionAtom` changes, and each cell's atom recomputes `getCellEdges`. That recomputation is cheap: a few comparisons. What matters is the result:
+
+- A cell far outside the rectangle returns `null` before and after. Same value, so no notification and no render.
+- A cell strictly inside the rectangle also returns `null` before and after. No render.
+- A cell on the border returns `"top left"`, `"right"`, and so on. When that string changes, the cell renders.
+
+Only cells whose own answer changed re-render. That is the union of the old and new border, not the whole grid.
+
+### Return primitives, not fresh objects
+
+This is the detail that decides whether the pattern works. The version we first wrote returned a style object from the per-cell atom:
+
+```ts
+// Looks fine, defeats the optimization
+return { borderTop: '2px solid blue' }
+```
+
+Every call creates a new object, `Object.is` says it changed, and every cell re-renders again. Returning `null` or a string means "no change" is detected by value. If you need an object, return a stable reference from a lookup table, not a literal built on each call.
+
+### Creating atoms inside components
+
+Building an atom in `useMemo` works because the memo is keyed on `row` and `col`. If you'd rather not create atoms inside render at all, `atomFamily` from `jotai/utils` caches one atom per parameter:
+
+```ts
+import { atom } from 'jotai'
+import { atomFamily } from 'jotai-family'
+
+const cellEdgesFamily = atomFamily(
+  ({ row, col }: Cell) =>
+    atom((get) => getCellEdges(get(selectionAtom), row, col)),
+  (a, b) => a.row === b.row && a.col === b.col,
+)
+```
+
+Either approach is fine. `atomFamily` is the better fit if the atoms are also read outside the cell component, or if you need to clean them up with `cellEdgesFamily.remove`.
+
+Note the import. `atomFamily` is no longer part of `jotai/utils` in recent versions. It lives in its own package, `jotai-family`, which you install separately:
+
+```bash
+npm install jotai-family
+```
+
+## 3. Mount the state
+
+Jotai works without a provider by using a default store. A provider scopes the state to a subtree, which is useful when more than one grid can be on screen or when tests need isolated state:
+
+```tsx
+import { Provider } from 'jotai'
+
+function ListView({ rows }: { rows: Row[] }) {
+  return (
+    <Provider>
+      {rows.map((row) => (
+        <RowView key={row.id} row={row} />
+      ))}
+    </Provider>
+  )
+}
+```
+
+## What changed
+
+| | Context | Jotai |
+| --- | --- | --- |
+| Subscribers notified per move | Every cell | Only cells whose own border changed |
+| Cells rendered per move | 500+ in the viewport | The changed edge cells, typically a few to a couple of dozen |
+| Components that only trigger drag | Re-render with the state | Don't re-render |
+| New dependency | None | Jotai |
+
+These are counts from the React DevTools Profiler on one feature, not a benchmark suite. The rendered-cell count is determined by the geometry of the selection, so it is the most reliable number. Frame rate and perceived lag depend on the machine, the cell component and the browser, so measure them on your own list before and after instead of trusting anyone else's.
+
+To see the difference yourself, open the Profiler, record one drag, and compare the number of commits and the list of components that rendered in a single commit.
+
+## The trade-offs
+
+**Two state systems.** The application already used Redux for most state. Adding Jotai for one feature means new contributors have to learn when to reach for which. A rule of thumb helps: atoms for local, high-frequency interaction state, Redux for shared application data. A full migration would remove the question, at a cost this feature didn't justify.
+
+**More recomputation, fewer renders.** Every cell's atom runs on each move. That is the price of fine-grained subscriptions, and it's only a good trade because the computation is far cheaper than a render. If the derivation were expensive, you would want to narrow the subscription further, for example by only subscribing cells near the selection.
+
+**Atoms need discipline.** The per-cell pattern breaks silently if a derived atom returns a new object on every read. It still works, it just stops being fast. A render-count check in a test, or a quick Profiler pass after changes, catches this early.
+
+## When to use Jotai instead of Context
+
+Reach for atoms when:
+
+- many components read state that changes many times per second;
+- most of those components don't need to change on most updates; and
+- you can describe the state as independent pieces, or derive a small value per component.
+
+Stay with Context, or Redux, when:
+
+- the value changes rarely, such as a theme, the current user or feature flags;
+- every consumer needs to update anyway; or
+- there is no measured problem. Profile first.
+
+You also don't have to migrate everything. Jotai sits next to Redux without conflict, so start with the one feature that is actually slow.
+
+## A workflow that keeps it honest
+
+1. Profile the interaction and find the components that render unnecessarily.
+2. Check whether the cause is props or context. `React.memo` only fixes the first.
+3. Move the fast-changing state into atoms, with write-only atoms for the actions.
+4. Derive a small primitive per component, so each one only reacts to its own answer.
+5. Profile again and compare commits.
+
+That sequence is the same whether the state is a drag selection, a hover highlight or a live cursor.
+
+## Further reading
+
+- [Jotai documentation](https://jotai.org/docs/introduction)
+- [`jotai-family` package (`atomFamily`)](https://github.com/jotaijs/jotai-family)
+- [Jotai utilities, including `atomWithReset`](https://jotai.org/docs/utilities/resettable)
+- [React Profiler](https://react.dev/reference/react/Profiler)
+- [Why `memo` doesn't skip context updates](https://react.dev/reference/react/memo#updating-a-memoized-component-using-context)

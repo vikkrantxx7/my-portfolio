@@ -10,6 +10,14 @@ describe("blog content", () => {
     for (const p of blogPosts) expect(validateBlogFrontmatter(p.frontmatter)).toEqual([]);
   });
 
+  it("registers the Jotai post with valid frontmatter and a cover", () => {
+    const post = findPost("jotai-atomic-state");
+    expect(post?.frontmatter.title).toBe("Cut React re-renders with Jotai atoms");
+    expect(post?.frontmatter.tags).toEqual(["React", "Performance", "Jotai"]);
+    expect(post?.cover.url).toMatch(/^\/__l5e\/assets-v1\//);
+    expect(post?.cover.ogUrl).toMatch(/^\/__l5e\/assets-v1\//);
+  });
+
   it("rejects frontmatter missing a title, bad date or no tags", () => {
     const errors = validateBlogFrontmatter({
       title: "",
@@ -35,7 +43,7 @@ describe("blog content", () => {
   });
 
   it("collects unique sorted tags", () => {
-    expect(blogTags(blogPosts)).toEqual(["MSW", "React", "Testing"]);
+    expect(blogTags(blogPosts)).toEqual(["Jotai", "MSW", "Performance", "React", "Testing"]);
   });
 
   it("returns undefined for unknown slugs", () => {
