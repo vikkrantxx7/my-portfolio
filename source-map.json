@@ -1,32 +1,16 @@
 {
   "Home": {
-    "sourceFiles": [{ "path": "README.md", "hash": "5157" }],
-    "templateHash": "2561",
-    "generatedAt": "2026-12-23T12:00:00Z"
+    "sourceFiles": [
+      { "path": "README.md", "hash": "abc123" }
+    ],
+    "templateHash": "789ghi",
+    "generatedAt": "2026-12-26T12:00:00Z"
   },
   "Architecture": {
-    "sourceFiles": [{ "path": "docs/technical-guide.md", "hash": "15921" }],
-    "templateHash": "2561",
-    "generatedAt": "2026-12-23T12:00:00Z"
-  },
-  "Content-Structure": {
-    "sourceFiles": [{ "path": "src/content/types.ts", "hash": "2065" }],
-    "templateHash": "2561",
-    "generatedAt": "2026-12-23T12:00:00Z"
-  },
-  "Configuration": {
-    "sourceFiles": [{ "path": "TEMPLATE.md", "hash": "6093" }],
-    "templateHash": "2561",
-    "generatedAt": "2026-12-23T12:00:00Z"
-  },
-  "Contributing": {
-    "sourceFiles": [{ "path": "README.md", "hash": "5157" }],
-    "templateHash": "2561",
-    "generatedAt": "2026-12-23T12:00:00Z"
-  },
-  "For-Agents": {
-    "sourceFiles": [{ "path": ".github/agentic-wiki/PAGES.md", "hash": "2561" }],
-    "templateHash": "2561",
-    "generatedAt": "2026-12-23T12:00:00Z"
+    "sourceFiles": [
+      { "path": "docs/technical-guide.md", "hash": "def456" }
+    ],
+    "templateHash": "123abc",
+    "generatedAt": "2026-12-26T12:00:00Z"
   }
 }

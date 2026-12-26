@@ -1,4 +1,11 @@
 {
-  "pages": ["Home", "Architecture", "Content-Structure", "Configuration", "Contributing", "For-Agents"],
-  "sidebar": "_Sidebar.md"
+  "pages": [
+    { "title": "Home", "slug": "Home" },
+    { "title": "Architecture", "slug": "Architecture" },
+    { "title": "Content Management", "slug": "Content-Management" },
+    { "title": "Features", "slug": "Features" },
+    { "title": "Audio Player", "slug": "Audio-Player" },
+    { "title": "Resume Viewer", "slug": "Resume-Viewer" },
+    { "title": "Getting Started", "slug": "Getting-Started" }
+  ]
 }
