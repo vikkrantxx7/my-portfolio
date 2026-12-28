@@ -1,16 +1,12 @@
 {
   "Home": {
-    "sourceFiles": [
-      { "path": "README.md", "hash": "abc123" }
-    ],
-    "templateHash": "789ghi",
-    "generatedAt": "2026-12-26T12:00:00Z"
+    "sourceFiles": [{ "path": "README.md", "hash": "abc123" }],
+    "templateHash": "123",
+    "generatedAt": "2026-12-28T12:00:00Z"
   },
   "Architecture": {
-    "sourceFiles": [
-      { "path": "docs/technical-guide.md", "hash": "def456" }
-    ],
-    "templateHash": "123abc",
-    "generatedAt": "2026-12-26T12:00:00Z"
+    "sourceFiles": [{ "path": "src/content/types.ts", "hash": "def456" }],
+    "templateHash": "456",
+    "generatedAt": "2026-12-28T12:00:00Z"
   }
 }
