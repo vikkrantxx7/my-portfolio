@@ -1,12 +1,9 @@
 {
   "Home": {
-    "sourceFiles": [{ "path": "README.md", "hash": "known" }],
-    "templateHash": "known",
-    "generatedAt": "2026-12-29T12:00:00Z"
-  },
-  "Architecture": {
-    "sourceFiles": [{ "path": "docs/technical-guide.md", "hash": "known" }],
-    "templateHash": "known",
-    "generatedAt": "2026-12-29T12:00:00Z"
+    "sourceFiles": [
+      { "path": "README.md", "hash": "0" }
+    ],
+    "templateHash": "0",
+    "generatedAt": "2027-01-02T12:00:00Z"
   }
 }

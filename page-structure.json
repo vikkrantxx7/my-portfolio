@@ -2,11 +2,7 @@
   "pages": [
     { "title": "Home", "slug": "Home" },
     { "title": "Architecture", "slug": "Architecture" },
-    { "title": "Frontend", "slug": "Frontend" },
-    { "title": "Content Pipeline", "slug": "Content-Pipeline" },
-    { "title": "Getting Started", "slug": "Getting-Started" },
-    { "title": "For Agents", "slug": "For-Agents" },
-    { "title": "AGENTS.md", "slug": "AGENTS.md" },
-    { "title": "llms.txt", "slug": "llms.txt" }
+    { "title": "Features", "slug": "Features" },
+    { "title": "For Agents", "slug": "For-Agents" }
   ]
 }
